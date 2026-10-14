@@ -54,7 +54,7 @@ function CompaniesAdmin() {
     const { error } = editing
       ? await supabase.from("companies").update(payload).eq("id", editing)
       : await supabase.from("companies").insert(payload);
-    if (error) return toast.error(error.message);
+    if (error) { toast.error(error.message); return; }
     toast.success(editing ? "Empresa atualizada" : "Empresa criada");
     reset();
     qc.invalidateQueries();
@@ -63,7 +63,7 @@ function CompaniesAdmin() {
   async function remove(id: string) {
     if (!confirm("Excluir esta empresa?")) return;
     const { error } = await supabase.from("companies").delete().eq("id", id);
-    if (error) return toast.error(error.message);
+    if (error) { toast.error(error.message); return; }
     toast.success("Empresa excluída");
     qc.invalidateQueries();
   }
@@ -122,16 +122,16 @@ function QueriesAdmin() {
     let id = editing;
     if (editing) {
       const { error } = await supabase.from("queries").update(payload).eq("id", editing);
-      if (error) return toast.error(error.message);
+      if (error) { toast.error(error.message); return; }
       await supabase.from("company_queries").delete().eq("query_id", editing);
     } else {
       const { data, error } = await supabase.from("queries").insert(payload).select("id").single();
-      if (error) return toast.error(error.message);
+      if (error) { toast.error(error.message); return; }
       id = data.id;
     }
     if (selected.length && id) {
       const { error } = await supabase.from("company_queries").insert(selected.map((company_id) => ({ company_id, query_id: id! })));
-      if (error) return toast.error(error.message);
+      if (error) { toast.error(error.message); return; }
     }
     toast.success(editing ? "Query atualizada" : "Query criada");
     reset();
@@ -141,7 +141,7 @@ function QueriesAdmin() {
   async function remove(id: string) {
     if (!confirm("Excluir esta query?")) return;
     const { error } = await supabase.from("queries").delete().eq("id", id);
-    if (error) return toast.error(error.message);
+    if (error) { toast.error(error.message); return; }
     toast.success("Query excluída");
     qc.invalidateQueries();
   }
