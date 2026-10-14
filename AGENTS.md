@@ -8,3 +8,7 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+## Architecture
+- Data access uses the browser Cloud client with RLS (`src/lib/data.ts`); write permissions are enforced by `has_role(...,'admin')` policies, not UI checks.
+- Roles live in `public.user_roles`; a signup trigger makes the first user admin and later users support.
