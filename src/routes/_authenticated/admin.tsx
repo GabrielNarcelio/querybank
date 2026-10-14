@@ -1,0 +1,204 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+import { Pencil, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { supabase } from "@/integrations/supabase/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { companiesQuery, queriesQuery } from "@/lib/data";
+import { useCurrentUser } from "@/lib/auth";
+
+export const Route = createFileRoute("/_authenticated/admin")({
+  head: () => ({ meta: [{ title: "Painel Admin — QueryBank" }] }),
+  component: AdminPage,
+});
+
+function AdminPage() {
+  const { data: user, isLoading } = useCurrentUser();
+  if (isLoading) return null;
+  if (!user?.isAdmin) return <p className="text-muted-foreground">Acesso restrito a administradores.</p>;
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold">Painel do Admin</h1>
+      <Tabs defaultValue="queries">
+        <TabsList>
+          <TabsTrigger value="queries">Queries</TabsTrigger>
+          <TabsTrigger value="companies">Empresas</TabsTrigger>
+        </TabsList>
+        <TabsContent value="queries" className="mt-6"><QueriesAdmin /></TabsContent>
+        <TabsContent value="companies" className="mt-6"><CompaniesAdmin /></TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function CompaniesAdmin() {
+  const qc = useQueryClient();
+  const { data = [] } = useQuery(companiesQuery);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+
+  const reset = () => { setEditing(null); setName(""); setDescription(""); };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const payload = { name: name.trim(), description: description.trim() || null };
+    const { error } = editing
+      ? await supabase.from("companies").update(payload).eq("id", editing)
+      : await supabase.from("companies").insert(payload);
+    if (error) { toast.error(error.message); return; }
+    toast.success(editing ? "Empresa atualizada" : "Empresa criada");
+    reset();
+    qc.invalidateQueries();
+  }
+
+  async function remove(id: string) {
+    if (!confirm("Excluir esta empresa?")) return;
+    const { error } = await supabase.from("companies").delete().eq("id", id);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Empresa excluída");
+    qc.invalidateQueries();
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
+      <Card>
+        <CardHeader><CardTitle className="text-base">{editing ? "Editar empresa" : "Nova empresa"}</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={submit} className="space-y-4">
+            <div className="space-y-2"><Label>Nome</Label><Input required value={name} onChange={(e) => setName(e.target.value)} /></div>
+            <div className="space-y-2"><Label>Descrição</Label><Textarea value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+            <div className="flex gap-2">
+              <Button type="submit">{editing ? "Salvar" : "Criar"}</Button>
+              {editing && <Button type="button" variant="ghost" onClick={reset}>Cancelar</Button>}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+      <div className="overflow-hidden rounded-lg border bg-card">
+        <Table>
+          <TableHeader><TableRow><TableHead>Empresa</TableHead><TableHead>Queries</TableHead><TableHead className="w-24" /></TableRow></TableHeader>
+          <TableBody>
+            {data.map((c) => (
+              <TableRow key={c.id}>
+                <TableCell><div className="font-medium">{c.name}</div><div className="line-clamp-1 text-xs text-muted-foreground">{c.description}</div></TableCell>
+                <TableCell className="font-mono">{c.query_count}</TableCell>
+                <TableCell className="flex gap-1">
+                  <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditing(c.id); setName(c.name); setDescription(c.description ?? ""); }}><Pencil className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label="Excluir" onClick={() => remove(c.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
+
+function QueriesAdmin() {
+  const qc = useQueryClient();
+  const { data: companies = [] } = useQuery(companiesQuery);
+  const { data: queries = [] } = useQuery(queriesQuery);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [sql, setSql] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const reset = () => { setEditing(null); setTitle(""); setDescription(""); setSql(""); setSelected([]); };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const payload = { title: title.trim(), description: description.trim() || null, sql_code: sql };
+    let id = editing;
+    if (editing) {
+      const { error } = await supabase.from("queries").update(payload).eq("id", editing);
+      if (error) { toast.error(error.message); return; }
+      await supabase.from("company_queries").delete().eq("query_id", editing);
+    } else {
+      const { data, error } = await supabase.from("queries").insert(payload).select("id").single();
+      if (error) { toast.error(error.message); return; }
+      id = data.id;
+    }
+    if (selected.length && id) {
+      const { error } = await supabase.from("company_queries").insert(selected.map((company_id) => ({ company_id, query_id: id! })));
+      if (error) { toast.error(error.message); return; }
+    }
+    toast.success(editing ? "Query atualizada" : "Query criada");
+    reset();
+    qc.invalidateQueries();
+  }
+
+  async function remove(id: string) {
+    if (!confirm("Excluir esta query?")) return;
+    const { error } = await supabase.from("queries").delete().eq("id", id);
+    if (error) { toast.error(error.message); return; }
+    toast.success("Query excluída");
+    qc.invalidateQueries();
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
+      <Card>
+        <CardHeader><CardTitle className="text-base">{editing ? "Editar query" : "Nova query"}</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={submit} className="space-y-4">
+            <div className="space-y-2"><Label>Título</Label><Input required value={title} onChange={(e) => setTitle(e.target.value)} /></div>
+            <div className="space-y-2"><Label>Descrição</Label><Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="O que esse script faz?" /></div>
+            <div className="space-y-2">
+              <Label>Código SQL</Label>
+              <Textarea required value={sql} onChange={(e) => setSql(e.target.value)} rows={10} spellCheck={false} className="bg-code font-mono text-sm text-code-foreground" placeholder="SELECT * FROM ..." />
+            </div>
+            <div className="space-y-2">
+              <Label>Empresas vinculadas</Label>
+              <div className="grid max-h-48 gap-2 overflow-auto rounded-md border p-3 sm:grid-cols-2">
+                {companies.length === 0 && <span className="text-sm text-muted-foreground">Cadastre empresas primeiro.</span>}
+                {companies.map((c) => (
+                  <label key={c.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={selected.includes(c.id)}
+                      onCheckedChange={(v) => setSelected((s) => (v ? [...s, c.id] : s.filter((x) => x !== c.id)))}
+                    />
+                    {c.name}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit">{editing ? "Salvar" : "Criar"}</Button>
+              {editing && <Button type="button" variant="ghost" onClick={reset}>Cancelar</Button>}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+      <div className="overflow-hidden rounded-lg border bg-card self-start">
+        <Table>
+          <TableHeader><TableRow><TableHead>Query</TableHead><TableHead className="w-24" /></TableRow></TableHeader>
+          <TableBody>
+            {queries.map((q) => (
+              <TableRow key={q.id}>
+                <TableCell>
+                  <div className="font-medium">{q.title}</div>
+                  <div className="text-xs text-muted-foreground">{q.companies?.map((c) => c.name).join(", ") || "Sem empresa"}</div>
+                </TableCell>
+                <TableCell className="flex gap-1">
+                  <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditing(q.id); setTitle(q.title); setDescription(q.description ?? ""); setSql(q.sql_code); setSelected(q.companies?.map((c) => c.id) ?? []); }}><Pencil className="h-4 w-4" /></Button>
+                  <Button size="icon" variant="ghost" aria-label="Excluir" onClick={() => remove(q.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </div>
+  );
+}
