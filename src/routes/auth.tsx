@@ -36,9 +36,10 @@ function AuthPage() {
       if (error) { setLoading(false); toast.error("E-mail ou senha inválidos"); return; }
       navigate({ to: "/dashboard" });
     } else {
-      const { error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
+      const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
       setLoading(false);
-      if (error) { setLoading(false); toast.error(error.message); return; }
+      if (error) { toast.error(error.message); return; }
+      if (data.session) { navigate({ to: "/dashboard" }); return; }
       toast.success("Conta criada! Confirme pelo link enviado ao seu e-mail.");
       setMode("in");
     }
