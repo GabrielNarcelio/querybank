@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { companiesQuery, queriesQuery } from "@/lib/data";
@@ -31,10 +32,54 @@ function AdminPage() {
         <TabsList>
           <TabsTrigger value="queries">Queries</TabsTrigger>
           <TabsTrigger value="companies">Empresas</TabsTrigger>
+          <TabsTrigger value="users">Usuários</TabsTrigger>
         </TabsList>
         <TabsContent value="queries" className="mt-6"><QueriesAdmin /></TabsContent>
         <TabsContent value="companies" className="mt-6"><CompaniesAdmin /></TabsContent>
+        <TabsContent value="users" className="mt-6"><UsersAdmin currentId={user.id} /></TabsContent>
       </Tabs>
+    </div>
+  );
+}
+
+function UsersAdmin({ currentId }: { currentId: string }) {
+  const qc = useQueryClient();
+  const { data = [] } = useQuery({
+    queryKey: ["admin-users"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles").select("id,email,role").order("email");
+      if (error) throw error;
+      return data;
+    },
+  });
+
+  async function setRole(id: string, role: "admin" | "support") {
+    const { error } = await supabase.rpc("set_user_role", { _user_id: id, _role: role });
+    if (error) { toast.error(error.message); return; }
+    toast.success(role === "admin" ? "Usuário promovido a Admin" : "Usuário alterado para Suporte");
+    qc.invalidateQueries();
+  }
+
+  return (
+    <div className="overflow-hidden rounded-lg border bg-card">
+      <Table>
+        <TableHeader><TableRow><TableHead>E-mail</TableHead><TableHead>Permissão</TableHead><TableHead className="w-48" /></TableRow></TableHeader>
+        <TableBody>
+          {data.map((u) => (
+            <TableRow key={u.id}>
+              <TableCell className="font-medium">{u.email}{u.id === currentId && <span className="ml-2 text-xs text-muted-foreground">(você)</span>}</TableCell>
+              <TableCell><Badge variant={u.role === "admin" ? "default" : "secondary"}>{u.role === "admin" ? "Admin" : "Suporte"}</Badge></TableCell>
+              <TableCell className="text-right">
+                {u.role === "admin" ? (
+                  <Button size="sm" variant="outline" onClick={() => setRole(u.id, "support")}>Tornar Suporte</Button>
+                ) : (
+                  <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
+                )}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }
