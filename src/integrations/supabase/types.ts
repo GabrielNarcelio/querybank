@@ -68,6 +68,24 @@ export type Database = {
           },
         ]
       }
+      profiles: {
+        Row: {
+          email: string | null
+          id: string
+          role: string
+        }
+        Insert: {
+          email?: string | null
+          id: string
+          role?: string
+        }
+        Update: {
+          email?: string | null
+          id?: string
+          role?: string
+        }
+        Relationships: []
+      }
       queries: {
         Row: {
           created_at: string

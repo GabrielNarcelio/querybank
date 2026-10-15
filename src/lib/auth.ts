@@ -8,8 +8,8 @@ export function useCurrentUser() {
       const { data } = await supabase.auth.getUser();
       const user = data.user;
       if (!user) return null;
-      const { data: roles } = await supabase.from("user_roles").select("role").eq("user_id", user.id);
-      const isAdmin = !!roles?.some((r) => r.role === "admin");
+      const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+      const isAdmin = profile?.role === "admin";
       return { id: user.id, email: user.email ?? "", isAdmin };
     },
   });
