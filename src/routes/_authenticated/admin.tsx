@@ -13,9 +13,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { companiesQuery, queriesQuery } from "@/lib/data";
 import { useCurrentUser } from "@/lib/auth";
-import { createUserFn } from "@/lib/users.functions";
+import { createUserFn, updateUserFn, deleteUserFn } from "@/lib/users.functions";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -58,12 +59,47 @@ function UsersAdmin({ currentId }: { currentId: string }) {
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<"admin" | "support">("support");
   const [creating, setCreating] = useState(false);
+  const [editingUser, setEditingUser] = useState<{ id: string; email: string } | null>(null);
+  const [editEmail, setEditEmail] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function setRole(id: string, role: "admin" | "support") {
     const { error } = await supabase.rpc("set_user_role", { _user_id: id, _role: role });
     if (error) { toast.error(error.message); return; }
     toast.success(role === "admin" ? "Usuário promovido a Admin" : "Usuário alterado para Suporte");
     qc.invalidateQueries();
+  }
+
+  async function saveUser(e: FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+    setSaving(true);
+    try {
+      const payload: { id: string; email?: string; password?: string } = { id: editingUser.id };
+      if (editEmail !== editingUser.email) payload.email = editEmail;
+      if (editPassword) payload.password = editPassword;
+      await updateUserFn({ data: payload });
+      toast.success("Usuário atualizado");
+      setEditingUser(null);
+      setEditPassword("");
+      qc.invalidateQueries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao atualizar usuário");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeUser(id: string) {
+    if (!confirm("Excluir este usuário? Ele perderá o acesso imediatamente.")) return;
+    try {
+      await deleteUserFn({ data: { id } });
+      toast.success("Usuário excluído");
+      qc.invalidateQueries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao excluir usuário");
+    }
   }
 
   async function createUser(e: FormEvent) {
@@ -114,17 +150,44 @@ function UsersAdmin({ currentId }: { currentId: string }) {
                 <TableCell className="font-medium">{u.email}{u.id === currentId && <span className="ml-2 text-xs text-muted-foreground">(você)</span>}</TableCell>
                 <TableCell><Badge variant={u.role === "admin" ? "default" : "secondary"}>{u.role === "admin" ? "Admin" : "Suporte"}</Badge></TableCell>
                 <TableCell className="text-right">
-                  {u.role === "admin" ? (
-                    <Button size="sm" variant="outline" onClick={() => setRole(u.id, "support")}>Tornar Suporte</Button>
-                  ) : (
-                    <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
-                  )}
+                  <div className="flex items-center justify-end gap-1">
+                    {u.role === "admin" ? (
+                      <Button size="sm" variant="outline" onClick={() => setRole(u.id, "support")}>Tornar Suporte</Button>
+                    ) : (
+                      <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
+                    )}
+                    <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditingUser({ id: u.id, email: u.email ?? "" }); setEditEmail(u.email ?? ""); setEditPassword(""); }}>
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    {u.id !== currentId && (
+                      <Button size="icon" variant="ghost" aria-label="Excluir" onClick={() => removeUser(u.id)}>
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+
+      <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Editar usuário</DialogTitle></DialogHeader>
+          <form onSubmit={saveUser} className="space-y-4">
+            <div className="space-y-2"><Label>E-mail</Label><Input type="email" required value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></div>
+            <div className="space-y-2">
+              <Label>Nova senha</Label>
+              <Input type="password" minLength={6} value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Deixe em branco para manter" />
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
+              <Button type="button" variant="ghost" onClick={() => setEditingUser(null)}>Cancelar</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
