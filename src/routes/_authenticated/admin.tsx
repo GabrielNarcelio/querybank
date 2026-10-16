@@ -172,6 +172,9 @@ function UsersAdmin({ currentId }: { currentId: string }) {
         </Table>
       </div>
 
+      <AuditLog />
+
+
       <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Editar usuário</DialogTitle></DialogHeader>
@@ -189,6 +192,55 @@ function UsersAdmin({ currentId }: { currentId: string }) {
         </DialogContent>
       </Dialog>
     </div>
+  );
+}
+
+const ACTION_LABEL: Record<string, { label: string; variant: "default" | "secondary" | "destructive" }> = {
+  create: { label: "Criou", variant: "default" },
+  update: { label: "Editou", variant: "secondary" },
+  delete: { label: "Excluiu", variant: "destructive" },
+};
+
+function AuditLog() {
+  const { data = [] } = useQuery({
+    queryKey: ["user-audit-log"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("user_audit_log")
+        .select("id,actor_email,action,target_email,details,created_at")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (error) throw error;
+      return data;
+    },
+  });
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader><CardTitle className="text-base">Histórico de auditoria</CardTitle></CardHeader>
+      <CardContent>
+        {data.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhuma ação registrada ainda.</p>
+        ) : (
+          <Table>
+            <TableHeader><TableRow><TableHead>Quando</TableHead><TableHead>Quem</TableHead><TableHead>Ação</TableHead><TableHead>Conta</TableHead><TableHead>Detalhes</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {data.map((a) => {
+                const act = ACTION_LABEL[a.action] ?? { label: a.action, variant: "secondary" as const };
+                return (
+                  <TableRow key={a.id}>
+                    <TableCell className="whitespace-nowrap font-mono text-xs">{new Date(a.created_at).toLocaleString("pt-BR")}</TableCell>
+                    <TableCell>{a.actor_email ?? "—"}</TableCell>
+                    <TableCell><Badge variant={act.variant}>{act.label}</Badge></TableCell>
+                    <TableCell className="font-medium">{a.target_email ?? "—"}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{a.details ?? ""}</TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
