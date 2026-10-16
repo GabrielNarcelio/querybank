@@ -76,13 +76,10 @@ function UsersAdmin({ currentId }: { currentId: string }) {
     if (!editingUser) return;
     setSaving(true);
     try {
-      await updateUserFn({
-        data: {
-          id: editingUser.id,
-          email: editEmail !== editingUser.email ? editEmail : undefined,
-          password: editPassword || undefined,
-        },
-      });
+      const payload: { id: string; email?: string; password?: string } = { id: editingUser.id };
+      if (editEmail !== editingUser.email) payload.email = editEmail;
+      if (editPassword) payload.password = editPassword;
+      await updateUserFn({ data: payload });
       toast.success("Usuário atualizado");
       setEditingUser(null);
       setEditPassword("");
