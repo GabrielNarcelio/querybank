@@ -59,12 +59,50 @@ function UsersAdmin({ currentId }: { currentId: string }) {
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<"admin" | "support">("support");
   const [creating, setCreating] = useState(false);
+  const [editingUser, setEditingUser] = useState<{ id: string; email: string } | null>(null);
+  const [editEmail, setEditEmail] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [saving, setSaving] = useState(false);
 
   async function setRole(id: string, role: "admin" | "support") {
     const { error } = await supabase.rpc("set_user_role", { _user_id: id, _role: role });
     if (error) { toast.error(error.message); return; }
     toast.success(role === "admin" ? "Usuário promovido a Admin" : "Usuário alterado para Suporte");
     qc.invalidateQueries();
+  }
+
+  async function saveUser(e: FormEvent) {
+    e.preventDefault();
+    if (!editingUser) return;
+    setSaving(true);
+    try {
+      await updateUserFn({
+        data: {
+          id: editingUser.id,
+          email: editEmail !== editingUser.email ? editEmail : undefined,
+          password: editPassword || undefined,
+        },
+      });
+      toast.success("Usuário atualizado");
+      setEditingUser(null);
+      setEditPassword("");
+      qc.invalidateQueries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao atualizar usuário");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeUser(id: string) {
+    if (!confirm("Excluir este usuário? Ele perderá o acesso imediatamente.")) return;
+    try {
+      await deleteUserFn({ data: { id } });
+      toast.success("Usuário excluído");
+      qc.invalidateQueries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao excluir usuário");
+    }
   }
 
   async function createUser(e: FormEvent) {
