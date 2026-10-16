@@ -153,17 +153,44 @@ function UsersAdmin({ currentId }: { currentId: string }) {
                 <TableCell className="font-medium">{u.email}{u.id === currentId && <span className="ml-2 text-xs text-muted-foreground">(você)</span>}</TableCell>
                 <TableCell><Badge variant={u.role === "admin" ? "default" : "secondary"}>{u.role === "admin" ? "Admin" : "Suporte"}</Badge></TableCell>
                 <TableCell className="text-right">
-                  {u.role === "admin" ? (
-                    <Button size="sm" variant="outline" onClick={() => setRole(u.id, "support")}>Tornar Suporte</Button>
-                  ) : (
-                    <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
-                  )}
+                  <div className="flex items-center justify-end gap-1">
+                    {u.role === "admin" ? (
+                      <Button size="sm" variant="outline" onClick={() => setRole(u.id, "support")}>Tornar Suporte</Button>
+                    ) : (
+                      <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
+                    )}
+                    <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditingUser({ id: u.id, email: u.email }); setEditEmail(u.email); setEditPassword(""); }}>
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    {u.id !== currentId && (
+                      <Button size="icon" variant="ghost" aria-label="Excluir" onClick={() => removeUser(u.id)}>
+                        <Trash2 className="h-4 w-4 text-destructive" />
+                      </Button>
+                    )}
+                  </div>
                 </TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       </div>
+
+      <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Editar usuário</DialogTitle></DialogHeader>
+          <form onSubmit={saveUser} className="space-y-4">
+            <div className="space-y-2"><Label>E-mail</Label><Input type="email" required value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></div>
+            <div className="space-y-2">
+              <Label>Nova senha</Label>
+              <Input type="password" minLength={6} value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Deixe em branco para manter" />
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
+              <Button type="button" variant="ghost" onClick={() => setEditingUser(null)}>Cancelar</Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
