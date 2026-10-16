@@ -159,7 +159,7 @@ function UsersAdmin({ currentId }: { currentId: string }) {
                     ) : (
                       <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
                     )}
-                    <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditingUser({ id: u.id, email: u.email }); setEditEmail(u.email); setEditPassword(""); }}>
+                    <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditingUser({ id: u.id, email: u.email ?? "" }); setEditEmail(u.email ?? ""); setEditPassword(""); }}>
                       <Pencil className="h-4 w-4" />
                     </Button>
                     {u.id !== currentId && (
