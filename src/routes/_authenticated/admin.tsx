@@ -54,6 +54,10 @@ function UsersAdmin({ currentId }: { currentId: string }) {
       return data;
     },
   });
+  const [newEmail, setNewEmail] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [newRole, setNewRole] = useState<"admin" | "support">("support");
+  const [creating, setCreating] = useState(false);
 
   async function setRole(id: string, role: "admin" | "support") {
     const { error } = await supabase.rpc("set_user_role", { _user_id: id, _role: role });
@@ -62,26 +66,65 @@ function UsersAdmin({ currentId }: { currentId: string }) {
     qc.invalidateQueries();
   }
 
+  async function createUser(e: FormEvent) {
+    e.preventDefault();
+    setCreating(true);
+    try {
+      await createUserFn({ data: { email: newEmail, password: newPassword, role: newRole } });
+      toast.success("Usuário criado");
+      setNewEmail("");
+      setNewPassword("");
+      setNewRole("support");
+      qc.invalidateQueries();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao criar usuário");
+    } finally {
+      setCreating(false);
+    }
+  }
+
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
-      <Table>
-        <TableHeader><TableRow><TableHead>E-mail</TableHead><TableHead>Permissão</TableHead><TableHead className="w-48" /></TableRow></TableHeader>
-        <TableBody>
-          {data.map((u) => (
-            <TableRow key={u.id}>
-              <TableCell className="font-medium">{u.email}{u.id === currentId && <span className="ml-2 text-xs text-muted-foreground">(você)</span>}</TableCell>
-              <TableCell><Badge variant={u.role === "admin" ? "default" : "secondary"}>{u.role === "admin" ? "Admin" : "Suporte"}</Badge></TableCell>
-              <TableCell className="text-right">
-                {u.role === "admin" ? (
-                  <Button size="sm" variant="outline" onClick={() => setRole(u.id, "support")}>Tornar Suporte</Button>
-                ) : (
-                  <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
-                )}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+    <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
+      <Card className="self-start">
+        <CardHeader><CardTitle className="text-base">Novo usuário</CardTitle></CardHeader>
+        <CardContent>
+          <form onSubmit={createUser} className="space-y-4">
+            <div className="space-y-2"><Label>E-mail</Label><Input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} /></div>
+            <div className="space-y-2"><Label>Senha</Label><Input type="password" required minLength={6} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} /></div>
+            <div className="space-y-2">
+              <Label>Permissão</Label>
+              <Select value={newRole} onValueChange={(v) => setNewRole(v as "admin" | "support")}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="support">Suporte</SelectItem>
+                  <SelectItem value="admin">Admin</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="submit" disabled={creating}>{creating ? "Criando..." : "Criar usuário"}</Button>
+          </form>
+        </CardContent>
+      </Card>
+      <div className="overflow-hidden rounded-lg border bg-card self-start">
+        <Table>
+          <TableHeader><TableRow><TableHead>E-mail</TableHead><TableHead>Permissão</TableHead><TableHead className="w-48" /></TableRow></TableHeader>
+          <TableBody>
+            {data.map((u) => (
+              <TableRow key={u.id}>
+                <TableCell className="font-medium">{u.email}{u.id === currentId && <span className="ml-2 text-xs text-muted-foreground">(você)</span>}</TableCell>
+                <TableCell><Badge variant={u.role === "admin" ? "default" : "secondary"}>{u.role === "admin" ? "Admin" : "Suporte"}</Badge></TableCell>
+                <TableCell className="text-right">
+                  {u.role === "admin" ? (
+                    <Button size="sm" variant="outline" onClick={() => setRole(u.id, "support")}>Tornar Suporte</Button>
+                  ) : (
+                    <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
     </div>
   );
 }
