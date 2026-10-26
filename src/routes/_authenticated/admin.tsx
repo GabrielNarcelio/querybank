@@ -201,6 +201,37 @@ const ACTION_LABEL: Record<string, { label: string; variant: "default" | "second
   delete: { label: "Excluiu", variant: "destructive" },
 };
 
+function AuditAssistant() {
+  const [question, setQuestion] = useState("Resuma as mudanças recentes e destaque atividades incomuns.");
+  const [answer, setAnswer] = useState("");
+  const [loading, setLoading] = useState(false);
+  async function ask(e: FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    setAnswer("");
+    try {
+      const res = await askAuditFn({ data: { question } });
+      setAnswer(res.answer);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Erro ao consultar a IA");
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader><CardTitle className="text-base">Pergunte à IA sobre a auditoria</CardTitle></CardHeader>
+      <CardContent className="space-y-4">
+        <form onSubmit={ask} className="flex flex-col gap-2 sm:flex-row">
+          <Input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ex.: Quem excluiu contas esta semana?" required maxLength={1000} />
+          <Button type="submit" disabled={loading}>{loading ? "Analisando..." : "Perguntar"}</Button>
+        </form>
+        {answer && <div className="whitespace-pre-wrap rounded-md border bg-muted/30 p-4 text-sm">{answer}</div>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function AuditLog() {
   const { data = [] } = useQuery({
     queryKey: ["user-audit-log"],
