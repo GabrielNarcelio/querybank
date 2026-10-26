@@ -19,7 +19,7 @@ export const askAuditFn = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     if (!logs?.length) return { answer: "Ainda não há registros no histórico de auditoria." };
 
-    const apiKey = process.env.LOVABLE_API_KEY;
+    const apiKey = process.env['LOVABLE_API_KEY'];
     if (!apiKey) throw new Error("IA não configurada");
     const { askAuditModel } = await import("./audit-ai.server");
     try {
