@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { companiesQuery, queriesQuery } from "@/lib/data";
 import { useCurrentUser } from "@/lib/auth";
 import { createUserFn, updateUserFn, deleteUserFn } from "@/lib/users.functions";
+import { askAuditFn } from "@/lib/audit-ai.functions";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -172,6 +173,7 @@ function UsersAdmin({ currentId }: { currentId: string }) {
         </Table>
       </div>
 
+      <AuditAssistant />
       <AuditLog />
 
 
