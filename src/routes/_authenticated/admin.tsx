@@ -14,21 +14,92 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { companiesQuery, queriesQuery } from "@/lib/data";
 import { useCurrentUser } from "@/lib/auth";
 import { createUserFn, updateUserFn, deleteUserFn } from "@/lib/users.functions";
 import { askAuditFn } from "@/lib/audit-ai.functions";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [{ title: "Painel Admin — QueryBank" }] }),
   component: AdminPage,
 });
 
+/* ----------------------------- shared helpers ----------------------------- */
+
+const errMsg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/** Turns Supabase's `{ data, error }` into a throw, so mutations fail in one place. */
+function unwrap<R extends { data: unknown; error: { message: string } | null }>(r: R): NonNullable<R["data"]> {
+  if (r.error) throw new Error(r.error.message);
+  return r.data as NonNullable<R["data"]>;
+}
+
+/** Busy flag + the toast/invalidate dance every admin mutation needs. */
+function useAdminActions() {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+
+  async function run(fn: () => Promise<unknown>, ok: string, fail: string) {
+    setBusy(true);
+    try {
+      await fn();
+      toast.success(ok);
+      qc.invalidateQueries();
+    } catch (e) {
+      toast.error(errMsg(e, fail));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function confirmRun(message: string, fn: () => Promise<unknown>, ok: string, fail: string) {
+    if (confirm(message)) void run(fn, ok, fail);
+  }
+
+  return { busy, run, confirmRun };
+}
+
+/** "Which row is being edited" plus its field values, with start/reset. */
+function useEditForm<T>(initial: T) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const [values, setValues] = useState<T>(initial);
+
+  return {
+    editing,
+    values,
+    patch: (p: Partial<T> | ((v: T) => Partial<T>)) =>
+      setValues((v) => ({ ...v, ...(typeof p === "function" ? p(v) : p) })),
+    reset: () => {
+      setEditing(null);
+      setValues(initial);
+    },
+    start: (id: string, v: T) => {
+      setEditing(id);
+      setValues(v);
+    },
+  };
+}
+
+const editBtn = (onEdit: () => void) => (
+  <Button size="icon" variant="ghost" aria-label="Editar" onClick={onEdit}>
+    <Pencil className="h-4 w-4" />
+  </Button>
+);
+
+const delBtn = (onDelete: () => void) => (
+  <Button size="icon" variant="ghost" aria-label="Excluir" onClick={onDelete}>
+    <Trash2 className="h-4 w-4 text-destructive" />
+  </Button>
+);
+
+/* ------------------------------- page shell ------------------------------- */
+
 function AdminPage() {
   const { data: user, isLoading } = useCurrentUser();
   if (isLoading) return null;
   if (!user?.isAdmin) return <p className="text-muted-foreground">Acesso restrito a administradores.</p>;
+
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-bold">Painel do Admin</h1>
@@ -46,79 +117,64 @@ function AdminPage() {
   );
 }
 
+/* --------------------------------- users ---------------------------------- */
+
 function UsersAdmin({ currentId }: { currentId: string }) {
-  const qc = useQueryClient();
+  const { busy, run, confirmRun } = useAdminActions();
   const { data = [] } = useQuery({
     queryKey: ["admin-users"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("profiles").select("id,email,role").order("email");
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () => unwrap(await supabase.from("profiles").select("id,email,role").order("email")),
   });
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [newRole, setNewRole] = useState<"admin" | "support">("support");
-  const [creating, setCreating] = useState(false);
-  const [editingUser, setEditingUser] = useState<{ id: string; email: string } | null>(null);
-  const [editEmail, setEditEmail] = useState("");
-  const [editPassword, setEditPassword] = useState("");
-  const [saving, setSaving] = useState(false);
+  const form = useEditForm({ email: "", password: "" });
+  const target = data.find((u) => u.id === form.editing);
 
-  async function setRole(id: string, role: "admin" | "support") {
-    const { error } = await supabase.rpc("set_user_role", { _user_id: id, _role: role });
-    if (error) { toast.error(error.message); return; }
-    toast.success(role === "admin" ? "Usuário promovido a Admin" : "Usuário alterado para Suporte");
-    qc.invalidateQueries();
-  }
+  const setRole = (id: string, role: "admin" | "support") =>
+    run(
+      async () => unwrap(await supabase.rpc("set_user_role", { _user_id: id, _role: role })),
+      role === "admin" ? "Usuário promovido a Admin" : "Usuário alterado para Suporte",
+      "Erro ao alterar permissão",
+    );
 
-  async function saveUser(e: FormEvent) {
+  const removeUser = (id: string) =>
+    confirmRun(
+      "Excluir este usuário? Ele perderá o acesso imediatamente.",
+      () => deleteUserFn({ data: { id } }),
+      "Usuário excluído",
+      "Erro ao excluir usuário",
+    );
+
+  const saveUser = (e: FormEvent) => {
     e.preventDefault();
-    if (!editingUser) return;
-    setSaving(true);
-    try {
-      const payload: { id: string; email?: string; password?: string } = { id: editingUser.id };
-      if (editEmail !== editingUser.email) payload.email = editEmail;
-      if (editPassword) payload.password = editPassword;
-      await updateUserFn({ data: payload });
-      toast.success("Usuário atualizado");
-      setEditingUser(null);
-      setEditPassword("");
-      qc.invalidateQueries();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao atualizar usuário");
-    } finally {
-      setSaving(false);
-    }
-  }
+    if (!form.editing) return;
+    const payload: { id: string; email?: string; password?: string } = { id: form.editing };
+    if (form.values.email !== target?.email) payload.email = form.values.email;
+    if (form.values.password) payload.password = form.values.password;
+    return run(
+      async () => {
+        await updateUserFn({ data: payload });
+        form.reset();
+      },
+      "Usuário atualizado",
+      "Erro ao atualizar usuário",
+    );
+  };
 
-  async function removeUser(id: string) {
-    if (!confirm("Excluir este usuário? Ele perderá o acesso imediatamente.")) return;
-    try {
-      await deleteUserFn({ data: { id } });
-      toast.success("Usuário excluído");
-      qc.invalidateQueries();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao excluir usuário");
-    }
-  }
-
-  async function createUser(e: FormEvent) {
+  const createUser = (e: FormEvent) => {
     e.preventDefault();
-    setCreating(true);
-    try {
-      await createUserFn({ data: { email: newEmail, password: newPassword, role: newRole } });
-      toast.success("Usuário criado");
-      setNewEmail("");
-      setNewPassword("");
-      setNewRole("support");
-      qc.invalidateQueries();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao criar usuário");
-    } finally {
-      setCreating(false);
-    }
-  }
+    return run(
+      async () => {
+        await createUserFn({ data: { email: newEmail, password: newPassword, role: newRole } });
+        setNewEmail("");
+        setNewPassword("");
+        setNewRole("support");
+      },
+      "Usuário criado",
+      "Erro ao criar usuário",
+    );
+  };
 
   return (
     <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
@@ -138,10 +194,11 @@ function UsersAdmin({ currentId }: { currentId: string }) {
                 </SelectContent>
               </Select>
             </div>
-            <Button type="submit" disabled={creating}>{creating ? "Criando..." : "Criar usuário"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Criando..." : "Criar usuário"}</Button>
           </form>
         </CardContent>
       </Card>
+
       <div className="overflow-hidden rounded-lg border bg-card self-start">
         <Table>
           <TableHeader><TableRow><TableHead>E-mail</TableHead><TableHead>Permissão</TableHead><TableHead className="w-48" /></TableRow></TableHeader>
@@ -157,14 +214,8 @@ function UsersAdmin({ currentId }: { currentId: string }) {
                     ) : (
                       <Button size="sm" onClick={() => setRole(u.id, "admin")}>Tornar Admin</Button>
                     )}
-                    <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditingUser({ id: u.id, email: u.email ?? "" }); setEditEmail(u.email ?? ""); setEditPassword(""); }}>
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    {u.id !== currentId && (
-                      <Button size="icon" variant="ghost" aria-label="Excluir" onClick={() => removeUser(u.id)}>
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    )}
+                    {editBtn(() => form.start(u.id, { email: u.email ?? "", password: "" }))}
+                    {u.id !== currentId && delBtn(() => removeUser(u.id))}
                   </div>
                 </TableCell>
               </TableRow>
@@ -176,19 +227,18 @@ function UsersAdmin({ currentId }: { currentId: string }) {
       <AuditAssistant />
       <AuditLog />
 
-
-      <Dialog open={!!editingUser} onOpenChange={(open) => !open && setEditingUser(null)}>
+      <Dialog open={!!form.editing} onOpenChange={(open) => !open && form.reset()}>
         <DialogContent>
           <DialogHeader><DialogTitle>Editar usuário</DialogTitle></DialogHeader>
           <form onSubmit={saveUser} className="space-y-4">
-            <div className="space-y-2"><Label>E-mail</Label><Input type="email" required value={editEmail} onChange={(e) => setEditEmail(e.target.value)} /></div>
+            <div className="space-y-2"><Label>E-mail</Label><Input type="email" required value={form.values.email} onChange={(e) => form.patch({ email: e.target.value })} /></div>
             <div className="space-y-2">
               <Label>Nova senha</Label>
-              <Input type="password" minLength={6} value={editPassword} onChange={(e) => setEditPassword(e.target.value)} placeholder="Deixe em branco para manter" />
+              <Input type="password" minLength={6} value={form.values.password} onChange={(e) => form.patch({ password: e.target.value })} placeholder="Deixe em branco para manter" />
             </div>
             <div className="flex gap-2">
-              <Button type="submit" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</Button>
-              <Button type="button" variant="ghost" onClick={() => setEditingUser(null)}>Cancelar</Button>
+              <Button type="submit" disabled={busy}>{busy ? "Salvando..." : "Salvar"}</Button>
+              <Button type="button" variant="ghost" onClick={form.reset}>Cancelar</Button>
             </div>
           </form>
         </DialogContent>
@@ -197,6 +247,8 @@ function UsersAdmin({ currentId }: { currentId: string }) {
   );
 }
 
+/* --------------------------------- audit ---------------------------------- */
+
 const ACTION_LABEL: Record<string, { label: string; variant: "default" | "secondary" | "destructive" }> = {
   create: { label: "Criou", variant: "default" },
   update: { label: "Editou", variant: "secondary" },
@@ -204,29 +256,23 @@ const ACTION_LABEL: Record<string, { label: string; variant: "default" | "second
 };
 
 function AuditAssistant() {
+  const { busy, run } = useAdminActions();
   const [question, setQuestion] = useState("Resuma as mudanças recentes e destaque atividades incomuns.");
   const [answer, setAnswer] = useState("");
-  const [loading, setLoading] = useState(false);
-  async function ask(e: FormEvent) {
-    e.preventDefault();
-    setLoading(true);
-    setAnswer("");
-    try {
-      const res = await askAuditFn({ data: { question } });
-      setAnswer(res.answer);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erro ao consultar a IA");
-    } finally {
-      setLoading(false);
-    }
-  }
+
   return (
     <Card className="lg:col-span-2">
       <CardHeader><CardTitle className="text-base">Pergunte à IA sobre a auditoria</CardTitle></CardHeader>
       <CardContent className="space-y-4">
-        <form onSubmit={ask} className="flex flex-col gap-2 sm:flex-row">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            return run(async () => setAnswer((await askAuditFn({ data: { question } })).answer), "", "Erro ao consultar a IA");
+          }}
+          className="flex flex-col gap-2 sm:flex-row"
+        >
           <Input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Ex.: Quem excluiu contas esta semana?" required maxLength={1000} />
-          <Button type="submit" disabled={loading}>{loading ? "Analisando..." : "Perguntar"}</Button>
+          <Button type="submit" disabled={busy}>{busy ? "Analisando..." : "Perguntar"}</Button>
         </form>
         {answer && <div className="whitespace-pre-wrap rounded-md border bg-muted/30 p-4 text-sm">{answer}</div>}
       </CardContent>
@@ -237,16 +283,16 @@ function AuditAssistant() {
 function AuditLog() {
   const { data = [] } = useQuery({
     queryKey: ["user-audit-log"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("user_audit_log")
-        .select("id,actor_email,action,target_email,details,created_at")
-        .order("created_at", { ascending: false })
-        .limit(200);
-      if (error) throw error;
-      return data;
-    },
+    queryFn: async () =>
+      unwrap(
+        await supabase
+          .from("user_audit_log")
+          .select("id,actor_email,action,target_email,details,created_at")
+          .order("created_at", { ascending: false })
+          .limit(200),
+      ),
   });
+
   return (
     <Card className="lg:col-span-2">
       <CardHeader><CardTitle className="text-base">Histórico de auditoria</CardTitle></CardHeader>
@@ -277,46 +323,49 @@ function AuditLog() {
   );
 }
 
+/* ------------------------------- companies -------------------------------- */
+
 function CompaniesAdmin() {
-  const qc = useQueryClient();
+  const { busy, run, confirmRun } = useAdminActions();
   const { data = [] } = useQuery(companiesQuery);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
+  const form = useEditForm({ name: "", description: "" });
 
-  const reset = () => { setEditing(null); setName(""); setDescription(""); };
-
-  async function submit(e: FormEvent) {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    const payload = { name: name.trim(), description: description.trim() || null };
-    const { error } = editing
-      ? await supabase.from("companies").update(payload).eq("id", editing)
-      : await supabase.from("companies").insert(payload);
-    if (error) { toast.error(error.message); return; }
-    toast.success(editing ? "Empresa atualizada" : "Empresa criada");
-    reset();
-    qc.invalidateQueries();
-  }
+    const payload = { name: form.values.name.trim(), description: form.values.description.trim() || null };
+    return run(
+      async () => {
+        unwrap(
+          await (form.editing
+            ? supabase.from("companies").update(payload).eq("id", form.editing)
+            : supabase.from("companies").insert(payload)),
+        );
+        form.reset();
+      },
+      form.editing ? "Empresa atualizada" : "Empresa criada",
+      "Erro ao salvar empresa",
+    );
+  };
 
-  async function remove(id: string) {
-    if (!confirm("Excluir esta empresa?")) return;
-    const { error } = await supabase.from("companies").delete().eq("id", id);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Empresa excluída");
-    qc.invalidateQueries();
-  }
+  const remove = (id: string) =>
+    confirmRun(
+      "Excluir esta empresa?",
+      async () => unwrap(await supabase.from("companies").delete().eq("id", id)),
+      "Empresa excluída",
+      "Erro ao excluir empresa",
+    );
 
   return (
     <div className="grid gap-6 lg:grid-cols-[380px_1fr]">
       <Card>
-        <CardHeader><CardTitle className="text-base">{editing ? "Editar empresa" : "Nova empresa"}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">{form.editing ? "Editar empresa" : "Nova empresa"}</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={submit} className="space-y-4">
-            <div className="space-y-2"><Label>Nome</Label><Input required value={name} onChange={(e) => setName(e.target.value)} /></div>
-            <div className="space-y-2"><Label>Descrição</Label><Textarea value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+            <div className="space-y-2"><Label>Nome</Label><Input required value={form.values.name} onChange={(e) => form.patch({ name: e.target.value })} /></div>
+            <div className="space-y-2"><Label>Descrição</Label><Textarea value={form.values.description} onChange={(e) => form.patch({ description: e.target.value })} /></div>
             <div className="flex gap-2">
-              <Button type="submit">{editing ? "Salvar" : "Criar"}</Button>
-              {editing && <Button type="button" variant="ghost" onClick={reset}>Cancelar</Button>}
+              <Button type="submit" disabled={busy}>{form.editing ? "Salvar" : "Criar"}</Button>
+              {form.editing && <Button type="button" variant="ghost" onClick={form.reset}>Cancelar</Button>}
             </div>
           </form>
         </CardContent>
@@ -330,8 +379,8 @@ function CompaniesAdmin() {
                 <TableCell><div className="font-medium">{c.name}</div><div className="line-clamp-1 text-xs text-muted-foreground">{c.description}</div></TableCell>
                 <TableCell className="font-mono">{c.query_count}</TableCell>
                 <TableCell className="flex gap-1">
-                  <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditing(c.id); setName(c.name); setDescription(c.description ?? ""); }}><Pencil className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" aria-label="Excluir" onClick={() => remove(c.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  {editBtn(() => form.start(c.id, { name: c.name, description: c.description ?? "" }))}
+                  {delBtn(() => remove(c.id))}
                 </TableCell>
               </TableRow>
             ))}
@@ -342,59 +391,57 @@ function CompaniesAdmin() {
   );
 }
 
+/* --------------------------------- queries -------------------------------- */
+
+const emptyQuery = { title: "", description: "", sql: "", companyIds: [] as string[] };
+
 function QueriesAdmin() {
-  const qc = useQueryClient();
+  const { busy, run, confirmRun } = useAdminActions();
   const { data: companies = [] } = useQuery(companiesQuery);
   const { data: queries = [] } = useQuery(queriesQuery);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [sql, setSql] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
+  const form = useEditForm(emptyQuery);
 
-  const reset = () => { setEditing(null); setTitle(""); setDescription(""); setSql(""); setSelected([]); };
-
-  async function submit(e: FormEvent) {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
+    const { title, description, sql, companyIds } = form.values;
     const payload = { title: title.trim(), description: description.trim() || null, sql_code: sql };
-    let id = editing;
-    if (editing) {
-      const { error } = await supabase.from("queries").update(payload).eq("id", editing);
-      if (error) { toast.error(error.message); return; }
-      await supabase.from("company_queries").delete().eq("query_id", editing);
-    } else {
-      const { data, error } = await supabase.from("queries").insert(payload).select("id").single();
-      if (error) { toast.error(error.message); return; }
-      id = data.id;
-    }
-    if (selected.length && id) {
-      const { error } = await supabase.from("company_queries").insert(selected.map((company_id) => ({ company_id, query_id: id! })));
-      if (error) { toast.error(error.message); return; }
-    }
-    toast.success(editing ? "Query atualizada" : "Query criada");
-    reset();
-    qc.invalidateQueries();
-  }
+    return run(
+      async () => {
+        let id = form.editing;
+        if (id) {
+          unwrap(await supabase.from("queries").update(payload).eq("id", id));
+          unwrap(await supabase.from("company_queries").delete().eq("query_id", id));
+        } else {
+          id = unwrap(await supabase.from("queries").insert(payload).select("id").single()).id;
+        }
+        if (companyIds.length)
+          unwrap(await supabase.from("company_queries").insert(companyIds.map((company_id) => ({ company_id, query_id: id! }))));
+        form.reset();
+      },
+      form.editing ? "Query atualizada" : "Query criada",
+      "Erro ao salvar query",
+    );
+  };
 
-  async function remove(id: string) {
-    if (!confirm("Excluir esta query?")) return;
-    const { error } = await supabase.from("queries").delete().eq("id", id);
-    if (error) { toast.error(error.message); return; }
-    toast.success("Query excluída");
-    qc.invalidateQueries();
-  }
+  const remove = (id: string) =>
+    confirmRun(
+      "Excluir esta query?",
+      async () => unwrap(await supabase.from("queries").delete().eq("id", id)),
+      "Query excluída",
+      "Erro ao excluir query",
+    );
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
       <Card>
-        <CardHeader><CardTitle className="text-base">{editing ? "Editar query" : "Nova query"}</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="text-base">{form.editing ? "Editar query" : "Nova query"}</CardTitle></CardHeader>
         <CardContent>
           <form onSubmit={submit} className="space-y-4">
-            <div className="space-y-2"><Label>Título</Label><Input required value={title} onChange={(e) => setTitle(e.target.value)} /></div>
-            <div className="space-y-2"><Label>Descrição</Label><Textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="O que esse script faz?" /></div>
+            <div className="space-y-2"><Label>Título</Label><Input required value={form.values.title} onChange={(e) => form.patch({ title: e.target.value })} /></div>
+            <div className="space-y-2"><Label>Descrição</Label><Textarea value={form.values.description} onChange={(e) => form.patch({ description: e.target.value })} placeholder="O que esse script faz?" /></div>
             <div className="space-y-2">
               <Label>Código SQL</Label>
-              <Textarea required value={sql} onChange={(e) => setSql(e.target.value)} rows={10} spellCheck={false} className="bg-code font-mono text-sm text-code-foreground" placeholder="SELECT * FROM ..." />
+              <Textarea required value={form.values.sql} onChange={(e) => form.patch({ sql: e.target.value })} rows={10} spellCheck={false} className="bg-code font-mono text-sm text-code-foreground" placeholder="SELECT * FROM ..." />
             </div>
             <div className="space-y-2">
               <Label>Empresas vinculadas</Label>
@@ -403,8 +450,10 @@ function QueriesAdmin() {
                 {companies.map((c) => (
                   <label key={c.id} className="flex items-center gap-2 text-sm">
                     <Checkbox
-                      checked={selected.includes(c.id)}
-                      onCheckedChange={(v) => setSelected((s) => (v ? [...s, c.id] : s.filter((x) => x !== c.id)))}
+                      checked={form.values.companyIds.includes(c.id)}
+                      onCheckedChange={(v) =>
+                        form.patch((s) => ({ companyIds: v ? [...s.companyIds, c.id] : s.companyIds.filter((x) => x !== c.id) }))
+                      }
                     />
                     {c.name}
                   </label>
@@ -412,8 +461,8 @@ function QueriesAdmin() {
               </div>
             </div>
             <div className="flex gap-2">
-              <Button type="submit">{editing ? "Salvar" : "Criar"}</Button>
-              {editing && <Button type="button" variant="ghost" onClick={reset}>Cancelar</Button>}
+              <Button type="submit" disabled={busy}>{form.editing ? "Salvar" : "Criar"}</Button>
+              {form.editing && <Button type="button" variant="ghost" onClick={form.reset}>Cancelar</Button>}
             </div>
           </form>
         </CardContent>
@@ -429,8 +478,15 @@ function QueriesAdmin() {
                   <div className="text-xs text-muted-foreground">{q.companies?.map((c) => c.name).join(", ") || "Sem empresa"}</div>
                 </TableCell>
                 <TableCell className="flex gap-1">
-                  <Button size="icon" variant="ghost" aria-label="Editar" onClick={() => { setEditing(q.id); setTitle(q.title); setDescription(q.description ?? ""); setSql(q.sql_code); setSelected(q.companies?.map((c) => c.id) ?? []); }}><Pencil className="h-4 w-4" /></Button>
-                  <Button size="icon" variant="ghost" aria-label="Excluir" onClick={() => remove(q.id)}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                  {editBtn(() =>
+                    form.start(q.id, {
+                      title: q.title,
+                      description: q.description ?? "",
+                      sql: q.sql_code,
+                      companyIds: q.companies?.map((c) => c.id) ?? [],
+                    }),
+                  )}
+                  {delBtn(() => remove(q.id))}
                 </TableCell>
               </TableRow>
             ))}

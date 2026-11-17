@@ -14,6 +14,9 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
 });
 
+/** Case-insensitive "contains" for the global search box. */
+const has = (t: string, s?: string | null) => !!s?.toLowerCase().includes(t);
+
 function Dashboard() {
   const [term, setTerm] = useState("");
   const companies = useQuery(companiesQuery);
@@ -21,14 +24,11 @@ function Dashboard() {
   const t = term.trim().toLowerCase();
 
   const filteredQueries = useMemo(
-    () =>
-      (queries.data ?? []).filter(
-        (q) => q.title.toLowerCase().includes(t) || q.companies?.some((c) => c.name.toLowerCase().includes(t)),
-      ),
+    () => (queries.data ?? []).filter((q) => has(t, q.title) || q.companies?.some((c) => has(t, c.name))),
     [queries.data, t],
   );
   const filteredCompanies = useMemo(
-    () => (companies.data ?? []).filter((c) => c.name.toLowerCase().includes(t)),
+    () => (companies.data ?? []).filter((c) => has(t, c.name)),
     [companies.data, t],
   );
 
