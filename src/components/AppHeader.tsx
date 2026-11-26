@@ -31,6 +31,9 @@ export function AppHeader() {
           <Link to="/dashboard" className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground" activeProps={{ className: "text-foreground bg-secondary" }}>
             Início
           </Link>
+          <Link to="/knowledge" className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground" activeProps={{ className: "text-foreground bg-secondary" }}>
+            Base de Conhecimento
+          </Link>
           {user?.isAdmin && (
             <Link to="/admin" className="rounded-md px-3 py-1.5 text-muted-foreground hover:text-foreground" activeProps={{ className: "text-foreground bg-secondary" }}>
               Admin
