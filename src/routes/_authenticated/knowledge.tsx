@@ -62,7 +62,7 @@ function Knowledge() {
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!form.title.trim() || !form.content.trim()) return toast.error("Informe título e conteúdo");
+    if (!form.title.trim() || !form.content.trim()) { toast.error("Informe título e conteúdo"); return; }
     save.mutate([{ ...form, category: form.category?.trim() || null }], {
       onSuccess: () => setForm({ title: "", category: "", content: "" }),
     });
