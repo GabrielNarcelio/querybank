@@ -21,6 +21,7 @@ export type Database = {
           id: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -41,6 +42,7 @@ export type Database = {
           id: string
           query_id: string
         }
+        ComputedFields: never
         Insert: {
           company_id: string
           id?: string
@@ -74,6 +76,7 @@ export type Database = {
           id: string
           role: string
         }
+        ComputedFields: never
         Insert: {
           email?: string | null
           id: string
@@ -95,6 +98,7 @@ export type Database = {
           sql_code: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -124,6 +128,7 @@ export type Database = {
           target_email: string | null
           target_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_email?: string | null
@@ -152,6 +157,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
