@@ -1,24 +1,36 @@
 # QueryBank
 
-Implement exactly the screenshot and nothing else
+Repositório de queries SQL para a equipe Otimiza: guardar, buscar e versionar queries SQL em um só lugar.
 
-This project was built with [Lovable](https://lovable.dev).
+## O que é
 
-## Build with Lovable
+Aplicação web para a equipe Otimiza gerenciar queries SQL do dia a dia, com:
 
-Continue developing this project in the [Lovable editor](https://lovable.dev/projects/c3369b26-737a-4e04-8da3-7af93ea2e30f).
+- Busca de queries por título, SQL, empresa ou categoria
+- Versionamento das queries
+- Login (Supabase Auth), com papéis de administrador e usuário
+- Documentos de conhecimento (upload de arquivos `.md` e `.txt`)
+- Auditoria por IA das queries
 
-- **Ship faster**: describe what you want to build and Lovable handles the code.
-- **Stay in sync**: every change made in Lovable is committed straight to this repository.
-- **Full ownership**: this code is yours. Push to `main` on GitHub and your changes sync back into Lovable, ready for your next prompt.
+## Tecnologias
 
-## Development
+- TanStack Start
+- React
+- TypeScript
+- Supabase (Postgres e Auth)
+- Drizzle ORM
 
-Prefer working locally? You need Node.js and npm — [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating).
+## Como rodar
 
-```sh
-git clone <this-repository-url>
-cd <repository-name>
+```bash
 npm i
 npm run dev
 ```
+
+## Estrutura
+
+- `src/routes/` — rotas da aplicação
+- `src/lib/` — bibliotecas e utilitários
+- `src/server.ts` — código do servidor
+- `drizzle/` — migrações do banco de dados
+- `supabase/` — configuração do Supabase
